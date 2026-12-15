@@ -14,14 +14,14 @@ label{display:block;font-size:13px;color:#555;margin-top:10px}
 input,textarea{width:100%;padding:10px;font-size:16px;border:1px solid #ccc;border-radius:8px;margin-top:4px}
 .item{display:flex;gap:6px;margin-top:8px}
 .item .desc{flex:2}.item .val{flex:1}
-.item .x{width:42px;border:0;background:#eee;border-radius:8px;font-size:16px}
+.item .x{width:42px;border:0;background:#eee;border-radius:8px;font-size:16px;margin-top:4px}
 button{padding:12px;font-size:16px;border:0;border-radius:8px;background:#1565c0;color:#fff;margin-top:10px}
 button.sec{background:#e0e0e0;color:#222}
 button.red{background:#c62828}
 .total{font-size:20px;margin-top:12px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-pre{white-space:pre-wrap;font-family:inherit;font-size:15px;line-height:1.5}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
+#img{width:100%;border:1px solid #ddd;border-radius:8px}
 </style>
 </head>
 <body>
@@ -46,17 +46,18 @@ pre{white-space:pre-wrap;font-family:inherit;font-size:15px;line-height:1.5}
   <button id="guardar">Guardar factura</button>
 </section>
 
-<h2>Historial</h2>
-<div id="lista"></div>
-
 <section id="vista" hidden>
-  <pre id="texto"></pre>
+  <img id="img" alt="Factura">
   <div class="btns">
-    <button id="compartir">Compartir</button>
+    <button id="compartir">Compartir imagen</button>
+    <button class="sec" id="compartirTxt">Compartir texto</button>
     <button class="sec" id="cerrar">Cerrar</button>
     <button class="red" id="borrar">Eliminar</button>
   </div>
 </section>
+
+<h2>Historial</h2>
+<div id="lista"></div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -64,6 +65,7 @@ const fmt = n => '$' + Number(n || 0).toLocaleString('es-CO');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const num = n => String(n).padStart(4, '0');
 
 let facturas = load('facturas') || [];
 let actual = null;
@@ -93,7 +95,7 @@ function calc() {
 
 function texto(f) {
   const lineas = f.items.map(i => '• ' + i.desc + ': ' + fmt(i.val)).join('\n');
-  return 'FACTURA N° ' + String(f.numero).padStart(4, '0') + '\n' +
+  return 'FACTURA N° ' + num(f.numero) + '\n' +
     (f.emisor ? f.emisor + '\n' : '') +
     'Fecha: ' + f.fecha + '\n' +
     'Cliente: ' + f.cliente + '\n\n' +
@@ -102,10 +104,102 @@ function texto(f) {
     (f.notas ? '\n\nNotas: ' + f.notas : '');
 }
 
+/* ---------- Imagen de la factura ---------- */
+function envolver(x, t, font, max) {
+  x.font = font;
+  const out = [];
+  let linea = '';
+  for (const w of String(t).split(/\s+/)) {
+    const prueba = linea ? linea + ' ' + w : w;
+    if (x.measureText(prueba).width > max && linea) { out.push(linea); linea = w; }
+    else linea = prueba;
+  }
+  if (linea) out.push(linea);
+  return out.length ? out : [''];
+}
+
+function pintar(x, f, W, d) {
+  const pad = 40, lh = 32, right = W - pad;
+  let y = pad;
+  const T = (txt, px, py, font, color, align) => {
+    if (!d) return;
+    x.font = font;
+    x.fillStyle = color || '#222';
+    x.textAlign = align || 'left';
+    x.fillText(txt, px, py);
+  };
+  const raya = py => { if (d) { x.fillStyle = '#ccc'; x.fillRect(pad, py, W - pad * 2, 2); } };
+
+  y += 30;
+  T('FACTURA N° ' + num(f.numero), pad, y, 'bold 32px sans-serif', '#1565c0');
+  T(f.fecha, right, y, '22px sans-serif', '#555', 'right');
+
+  if (f.emisor) {
+    envolver(x, f.emisor, 'bold 24px sans-serif', W - pad * 2).forEach(l => {
+      y += lh;
+      T(l, pad, y, 'bold 24px sans-serif');
+    });
+  }
+  envolver(x, 'Cliente: ' + f.cliente, '24px sans-serif', W - pad * 2).forEach(l => {
+    y += lh;
+    T(l, pad, y, '24px sans-serif');
+  });
+
+  y += 20;
+  raya(y);
+  y += 10;
+  y += lh;
+  T('Trabajo realizado', pad, y, 'bold 20px sans-serif', '#555');
+  T('Valor', right, y, 'bold 20px sans-serif', '#555', 'right');
+  y += 8;
+  raya(y);
+
+  const maxD = W - pad * 2 - 220;
+  f.items.forEach(i => {
+    const ls = envolver(x, i.desc || '-', '22px sans-serif', maxD);
+    y += lh + 4;
+    const y0 = y;
+    ls.forEach((l, k) => {
+      if (k > 0) y += lh - 4;
+      T(l, pad, y, '22px sans-serif');
+    });
+    T(fmt(i.val), right, y0, '22px sans-serif', '#222', 'right');
+  });
+
+  y += 20;
+  raya(y);
+  y += 48;
+  T('TOTAL', pad, y, 'bold 30px sans-serif');
+  T(fmt(f.total), right, y, 'bold 30px sans-serif', '#1565c0', 'right');
+
+  if (f.notas) {
+    y += 20;
+    envolver(x, 'Notas: ' + f.notas, '20px sans-serif', W - pad * 2).forEach(l => {
+      y += lh;
+      T(l, pad, y, '20px sans-serif', '#555');
+    });
+  }
+  return y + pad;
+}
+
+function imagen(f) {
+  const W = 800;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = 100;
+  const x = c.getContext('2d');
+  const H = Math.ceil(pintar(x, f, W, false));
+  c.height = H;
+  x.fillStyle = '#ffffff';
+  x.fillRect(0, 0, W, H);
+  pintar(x, f, W, true);
+  return c.toDataURL('image/png');
+}
+
+/* ---------- Pantalla ---------- */
 function render() {
   if (!facturas.length) { $('lista').innerHTML = '<div class="card">Aún no hay facturas.</div>'; return; }
   $('lista').innerHTML = facturas.slice().reverse().map(f =>
-    '<div class="card row" data-n="' + f.numero + '"><div><b>N° ' + String(f.numero).padStart(4, '0') + '</b> · ' + esc(f.cliente) +
+    '<div class="card row" data-n="' + f.numero + '"><div><b>N° ' + num(f.numero) + '</b> · ' + esc(f.cliente) +
     '<br><small>' + esc(f.fecha) + '</small></div><b>' + fmt(f.total) + '</b></div>'
   ).join('');
   document.querySelectorAll('#lista .card[data-n]').forEach(c => {
@@ -116,7 +210,7 @@ function render() {
 function abrir(n) {
   actual = facturas.find(f => f.numero === n);
   if (!actual) return;
-  $('texto').textContent = texto(actual);
+  $('img').src = imagen(actual);
   $('vista').hidden = false;
   $('vista').scrollIntoView();
 }
@@ -162,6 +256,25 @@ $('borrar').onclick = () => {
 };
 
 $('compartir').onclick = async () => {
+  if (!actual) return;
+  const url = imagen(actual);
+  const name = 'factura-' + num(actual.numero) + '.png';
+  const P = window.Capacitor && window.Capacitor.Plugins;
+  try {
+    if (P && P.Filesystem && P.Share) {
+      const r = await P.Filesystem.writeFile({ path: name, data: url.split(',')[1], directory: 'CACHE' });
+      await P.Share.share({ title: 'Factura ' + num(actual.numero), files: [r.uri] });
+    } else {
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+  } catch (e) {
+    if (!/cancel/i.test(String(e && e.message))) alert('No se pudo compartir: ' + (e && e.message));
+  }
+};
+
+$('compartirTxt').onclick = async () => {
   if (!actual) return;
   const text = texto(actual);
   const S = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;
